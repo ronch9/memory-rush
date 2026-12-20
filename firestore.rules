@@ -1,0 +1,10 @@
+rules_version = '2';
+
+// שלד זמני: הכול חסום עד שייכתבו הכללים המלאים.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
