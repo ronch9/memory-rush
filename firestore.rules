@@ -1,8 +1,45 @@
 rules_version = '2';
 
-// שלד זמני: הכול חסום עד שייכתבו הכללים המלאים.
+// כללי אבטחה – זיכרון בזק
+// מבנה: players/{uid} = { nickname: string, bestScore: int, updatedAt: timestamp }
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // בדיוק שלושת השדות, עם טיפוסים וטווחים תקינים
+    function validPlayer(data) {
+      return data.keys().hasOnly(['nickname', 'bestScore', 'updatedAt'])
+        && data.keys().hasAll(['nickname', 'bestScore', 'updatedAt'])
+        && data.nickname is string
+        && data.nickname.size() >= 2
+        && data.nickname.size() <= 16
+        // חייב להיות זהה ל-NICK_PATTERN ב-game.js
+        && data.nickname.matches('^[a-zA-Z0-9א-ת _-]+$')
+        && data.bestScore is int
+        && data.bestScore >= 0
+        // חייב להיות זהה ל-MAX_SCORE ב-game.js
+        && data.bestScore <= 5000
+        && data.updatedAt == request.time;
+    }
+
+    match /players/{uid} {
+      allow read: if signedIn();
+      allow create: if isOwner(uid) && validPlayer(request.resource.data);
+      // השיא לא יכול לרדת
+      allow update: if isOwner(uid)
+        && validPlayer(request.resource.data)
+        && request.resource.data.bestScore >= resource.data.bestScore;
+      allow delete: if false;
+    }
+
+    // כל שאר הנתיבים חסומים
     match /{document=**} {
       allow read, write: if false;
     }
