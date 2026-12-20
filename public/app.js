@@ -6,6 +6,13 @@ import {
 } from './game.js';
 
 const NICK_KEY = 'memoryRush.nickname';
+
+// Firebase נטען דינמית: אם ה-CDN או הרשת לא זמינים, המשחק עדיין עובד (בלי שמירה)
+let fbModule = null;
+function loadFirebase() {
+  fbModule ??= import('./firebase.js');
+  return fbModule;
+}
 const $ = (id) => document.getElementById(id);
 
 // ---- מסכים ----
@@ -250,8 +257,23 @@ function showEnd(r) {
   $('end-bonus').textContent = String(r.bonus);
   $('end-moves').textContent = String(r.moves);
   $('end-time').textContent = formatTime(r.seconds);
-  setSaveStatus('', '');
   showScreen('end');
+  saveResult(r);
+}
+
+async function saveResult(r) {
+  const round = game.round;
+  setSaveStatus('שומר…', 'pending');
+  try {
+    const fb = await loadFirebase();
+    const { newBest, best } = await fb.saveScore(nickname, r.total);
+    if (round !== game.round) return;
+    if (newBest) setSaveStatus('שיא אישי חדש! 🎉', 'best');
+    else setSaveStatus(`השיא שלך: ${best.toLocaleString('he-IL')}`, 'kept');
+  } catch (err) {
+    console.warn('השמירה נכשלה:', err.message);
+    if (round === game.round) setSaveStatus('לא נשמר – אין חיבור לשרת', 'error');
+  }
 }
 
 function setSaveStatus(text, kind) {
@@ -269,11 +291,42 @@ function openBoard() {
   showScreen('board');
 }
 
+// ---- חיווי חיבור ----
+
+const CONN_TEXT = {
+  connecting: 'מתחבר לשרת…',
+  online: 'מחובר – התוצאות נשמרות',
+  offline: 'אין חיבור – אפשר לשחק, התוצאה לא תישמר',
+};
+
+function setConnStatus(state) {
+  $('conn-status').dataset.state = state;
+  $('conn-text').textContent = CONN_TEXT[state];
+}
+
+async function connect() {
+  let fb;
+  try {
+    fb = await loadFirebase();
+  } catch {
+    // ה-SDK לא נטען (אין רשת / CDN חסום) – ננסה שוב בפעם הבאה
+    fbModule = null;
+    setConnStatus('offline');
+    return;
+  }
+  // initFirebase מעדכן את החיווי בעצמו, גם במקרה של כישלון
+  fb.initFirebase(setConnStatus).catch(() => {});
+}
+
 // ---- חיבור אירועים ----
 
 function init() {
   renderRules();
   setupNickname();
+  connect();
+  // חזרה לרשת – מנסים להתחבר שוב
+  window.addEventListener('online', connect);
+  window.addEventListener('offline', () => setConnStatus('offline'));
 
   $('board').addEventListener('click', (e) => {
     const tile = e.target.closest('.tile');
