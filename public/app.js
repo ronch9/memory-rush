@@ -1,1 +1,295 @@
-// ממשק: מסכים, לוח, טיימר, חיבור ללוגיקה ול-Firebase
+// ממשק: מסכים, לוח, טיימר, חיבור ללוגיקה ול-Firebase.
+// טקסט של משתמשים מוצג רק עם textContent – אף פעם לא innerHTML.
+import {
+  PAIRS, MATCH_POINTS, MISS_PENALTY, MISMATCH_DELAY_MS, TIME_LIMIT_S, TIME_BONUS_PER_S, MAX_SCORE,
+  createDeck, createState, applyTurn, isComplete, toSeconds, timeBonus, finalScore, validateNickname,
+} from './game.js';
+
+const NICK_KEY = 'memoryRush.nickname';
+const $ = (id) => document.getElementById(id);
+
+// ---- מסכים ----
+
+const screens = ['home', 'game', 'end', 'board'];
+
+function showScreen(name) {
+  for (const s of screens) $(`screen-${s}`).hidden = s !== name;
+  // מעבירים פוקוס לכותרת המסך (חשוב לקוראי מסך)
+  const heading = $(`screen-${name}`).querySelector('[tabindex="-1"]');
+  heading?.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+// פורמט זמן m:ss
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = String(seconds % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+// ---- מסך פתיחה ----
+
+// ההוראות נבנות מהקבועים ב-game.js, כך שתמיד יתאימו לחוקי הניקוד
+function renderRules() {
+  const items = [
+    `הופכים 2 קלפים בכל תור ומחפשים את ${PAIRS} הזוגות.`,
+    `זוג = ${MATCH_POINTS} × רצף נקודות (${MATCH_POINTS}, ${MATCH_POINTS * 2}, ${MATCH_POINTS * 3}…).`,
+    `טעות = ‎−${MISS_PENALTY} נקודות והרצף מתאפס.`,
+    `הטיימר מתחיל בהיפוך הראשון. בונוס זמן: (${TIME_LIMIT_S} − שניות) × ${TIME_BONUS_PER_S}.`,
+    `ניקוד מקסימלי: ${MAX_SCORE.toLocaleString('he-IL')}.`,
+  ];
+  const list = $('rules-list');
+  list.replaceChildren(...items.map((text) => {
+    const li = document.createElement('li');
+    li.textContent = text;
+    return li;
+  }));
+}
+
+let nickname = '';
+
+function setupNickname() {
+  const input = $('nick-input');
+  const error = $('nick-error');
+  const startBtn = $('start-btn');
+
+  // שחזור הכינוי מהביקור הקודם (המידע היחיד שנשמר במכשיר)
+  try { input.value = localStorage.getItem(NICK_KEY) || ''; } catch { /* מצב פרטי */ }
+
+  const check = (showError) => {
+    const result = validateNickname(input.value);
+    startBtn.disabled = !result.ok;
+    const show = showError && !result.ok && input.value.trim() !== '';
+    error.textContent = show ? result.error : '';
+    input.setAttribute('aria-invalid', show ? 'true' : 'false');
+    return result;
+  };
+
+  input.addEventListener('input', () => check(true));
+  check(false);
+
+  $('nick-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const result = check(true);
+    if (!result.ok) { input.focus(); return; }
+    nickname = result.value;
+    input.value = nickname;
+    try { localStorage.setItem(NICK_KEY, nickname); } catch { /* מצב פרטי */ }
+    startGame();
+  });
+}
+
+// ---- משחק ----
+
+const game = {
+  deck: [],
+  state: createState(),
+  open: [],          // אינדקסים של קלפים פתוחים שעוד לא הוכרעו
+  matched: new Set(),
+  locked: false,     // נעילה בזמן ההמתנה לסגירת קלפים שגויים
+  startTime: null,
+  timerId: null,
+  pending: null,     // setTimeout של סגירת קלפים
+  round: 0,          // מזהה סיבוב – מונע מטיימרים ישנים לפעול על סיבוב חדש
+};
+
+function tileLabel(i, face) {
+  return face ? `קלף ${i + 1}, ${face}` : `קלף ${i + 1}, סגור`;
+}
+
+function renderBoard() {
+  const board = $('board');
+  const tiles = game.deck.map((_, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tile';
+    btn.dataset.index = String(i);
+    btn.setAttribute('aria-label', tileLabel(i));
+
+    const inner = document.createElement('span');
+    inner.className = 'tile-inner';
+    const back = document.createElement('span');
+    back.className = 'tile-face tile-back';
+    back.setAttribute('aria-hidden', 'true');
+    back.textContent = '⚡';
+    const front = document.createElement('span');
+    front.className = 'tile-face tile-front';
+    front.setAttribute('aria-hidden', 'true');
+    // הפנים מתמלאות רק בהיפוך, כדי שלא יהיה אפשר "להציץ" בקוד הדף
+    inner.append(back, front);
+    btn.append(inner);
+    return btn;
+  });
+  board.replaceChildren(...tiles);
+}
+
+function tileEl(i) {
+  return $('board').children[i];
+}
+
+function setTileOpen(i, open) {
+  const el = tileEl(i);
+  el.classList.toggle('is-open', open);
+  el.querySelector('.tile-front').textContent = open ? game.deck[i] : '';
+  el.setAttribute('aria-label', tileLabel(i, open ? game.deck[i] : null));
+}
+
+function updateHud() {
+  $('hud-score').textContent = String(game.state.score);
+  $('hud-streak').textContent = String(game.state.streak);
+  $('hud-moves').textContent = String(game.state.moves);
+  $('hud-time').textContent = formatTime(elapsedSeconds());
+}
+
+function elapsedSeconds() {
+  return game.startTime === null ? 0 : toSeconds(performance.now() - game.startTime);
+}
+
+function stopTimers() {
+  clearInterval(game.timerId);
+  clearTimeout(game.pending);
+  game.timerId = null;
+  game.pending = null;
+}
+
+function startGame() {
+  stopTimers();
+  game.round += 1;
+  game.deck = createDeck();
+  game.state = createState();
+  game.open = [];
+  game.matched = new Set();
+  game.locked = false;
+  game.startTime = null;
+  renderBoard();
+  updateHud();
+  $('game-announce').textContent = '';
+  showScreen('game');
+}
+
+function announce(text) {
+  $('game-announce').textContent = text;
+}
+
+function onTileClick(i) {
+  if (game.locked || game.matched.has(i) || game.open.includes(i)) return;
+
+  // הטיימר מתחיל בהיפוך הראשון
+  if (game.startTime === null) {
+    game.startTime = performance.now();
+    game.timerId = setInterval(updateHud, 250);
+  }
+
+  setTileOpen(i, true);
+  game.open.push(i);
+  if (game.open.length < 2) return;
+
+  const [a, b] = game.open;
+  const isMatch = game.deck[a] === game.deck[b];
+  game.state = applyTurn(game.state, isMatch);
+  game.open = [];
+
+  if (isMatch) {
+    game.matched.add(a).add(b);
+    for (const k of [a, b]) {
+      const el = tileEl(k);
+      el.classList.add('is-matched');
+      el.disabled = true;
+      el.setAttribute('aria-label', `${tileLabel(k, game.deck[k])}, נמצא זוג`);
+    }
+    announce(`זוג! רצף ${game.state.streak}`);
+    updateHud();
+    if (isComplete(game.state)) finishGame();
+    return;
+  }
+
+  // לא זוג: נועלים, מסמנים, וסוגרים אחרי ההשהיה
+  announce('לא זוג');
+  updateHud();
+  game.locked = true;
+  tileEl(a).classList.add('is-wrong');
+  tileEl(b).classList.add('is-wrong');
+  const round = game.round;
+  game.pending = setTimeout(() => {
+    if (round !== game.round) return;
+    for (const k of [a, b]) {
+      tileEl(k).classList.remove('is-wrong');
+      setTileOpen(k, false);
+    }
+    game.locked = false;
+    game.pending = null;
+  }, MISMATCH_DELAY_MS);
+}
+
+// ---- סיום ----
+
+let lastResult = null;
+
+function finishGame() {
+  const seconds = elapsedSeconds();
+  stopTimers();
+  const gameScore = game.state.score;
+  lastResult = {
+    gameScore,
+    bonus: timeBonus(seconds),
+    total: finalScore(gameScore, seconds),
+    moves: game.state.moves,
+    seconds,
+  };
+  const round = game.round;
+  // השהיה קצרה כדי לראות את הזוג האחרון נפתח
+  setTimeout(() => {
+    if (round !== game.round) return;
+    showEnd(lastResult);
+  }, 600);
+}
+
+function showEnd(r) {
+  $('end-final').textContent = r.total.toLocaleString('he-IL');
+  $('end-game-score').textContent = String(r.gameScore);
+  $('end-bonus').textContent = String(r.bonus);
+  $('end-moves').textContent = String(r.moves);
+  $('end-time').textContent = formatTime(r.seconds);
+  setSaveStatus('', '');
+  showScreen('end');
+}
+
+function setSaveStatus(text, kind) {
+  const el = $('save-status');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+// ---- לוח מובילים ----
+
+function openBoard() {
+  $('leaderboard').replaceChildren();
+  $('my-best').hidden = true;
+  $('board-status').textContent = 'לוח המובילים יתווסף בקרוב';
+  showScreen('board');
+}
+
+// ---- חיבור אירועים ----
+
+function init() {
+  renderRules();
+  setupNickname();
+
+  $('board').addEventListener('click', (e) => {
+    const tile = e.target.closest('.tile');
+    if (tile) onTileClick(Number(tile.dataset.index));
+  });
+
+  $('game-back-btn').addEventListener('click', () => {
+    // יציאה באמצע: עוצרים הכול ולא שומרים
+    stopTimers();
+    game.round += 1;
+    showScreen('home');
+  });
+  $('again-btn').addEventListener('click', startGame);
+  $('home-board-btn').addEventListener('click', openBoard);
+  $('end-board-btn').addEventListener('click', openBoard);
+  $('board-back-btn').addEventListener('click', () => showScreen('home'));
+}
+
+init();
