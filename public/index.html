@@ -3,13 +3,88 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6e8fb">
+  <meta name="description" content="זיכרון בזק – משחק זיכרון קצר עם לוח מובילים">
   <title>זיכרון בזק ⚡</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <main id="app">
-    <h1>זיכרון בזק ⚡</h1>
+
+    <!-- מסך פתיחה -->
+    <section id="screen-home" class="screen" aria-labelledby="home-title">
+      <header class="hero">
+        <h1 id="home-title" tabindex="-1">זיכרון בזק <span aria-hidden="true">⚡</span></h1>
+        <p class="tagline">מצאו את כל הזוגות – מהר ובלי טעויות.</p>
+      </header>
+
+      <div class="card">
+        <h2 class="card-title">איך משחקים?</h2>
+        <!-- ההוראות נבנות ב-app.js מתוך הקבועים ב-game.js -->
+        <ul id="rules-list" class="rules"></ul>
+      </div>
+
+      <form id="nick-form" class="card" novalidate>
+        <label for="nick-input" class="card-title">הכינוי שלך</label>
+        <input id="nick-input" name="nickname" type="text" autocomplete="nickname"
+               maxlength="16" placeholder="לדוגמה: ראש_גדול" aria-describedby="nick-error" required>
+        <p id="nick-error" class="field-error" aria-live="polite"></p>
+        <button id="start-btn" type="submit" class="btn btn-primary" disabled>מתחילים!</button>
+      </form>
+
+      <button id="home-board-btn" type="button" class="btn btn-secondary">🏆 לוח המובילים</button>
+
+      <p id="conn-status" class="conn" data-state="connecting" role="status">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span id="conn-text">מתחבר לשרת…</span>
+      </p>
+    </section>
+
+    <!-- מסך משחק -->
+    <section id="screen-game" class="screen" aria-labelledby="game-title" hidden>
+      <h2 id="game-title" class="visually-hidden" tabindex="-1">משחק</h2>
+      <div class="hud" role="group" aria-label="מצב המשחק">
+        <div class="hud-item"><span class="hud-label">ניקוד</span><span id="hud-score" class="hud-value">0</span></div>
+        <div class="hud-item"><span class="hud-label">רצף</span><span id="hud-streak" class="hud-value">0</span></div>
+        <div class="hud-item"><span class="hud-label">מהלכים</span><span id="hud-moves" class="hud-value">0</span></div>
+        <div class="hud-item"><span class="hud-label">זמן</span><span id="hud-time" class="hud-value">0:00</span></div>
+      </div>
+      <p id="game-announce" class="visually-hidden" aria-live="polite"></p>
+      <div id="board" class="board" role="group" aria-label="לוח הקלפים"></div>
+      <button id="game-back-btn" type="button" class="btn btn-ghost">→ חזרה</button>
+    </section>
+
+    <!-- מסך סיום -->
+    <section id="screen-end" class="screen" aria-labelledby="end-title" hidden>
+      <h2 id="end-title" tabindex="-1">כל הכבוד! <span aria-hidden="true">🎉</span></h2>
+      <div class="card score-card">
+        <p class="final-label">ניקוד סופי</p>
+        <p id="end-final" class="final-score">0</p>
+        <dl class="breakdown">
+          <div><dt>ניקוד משחק</dt><dd id="end-game-score">0</dd></div>
+          <div><dt>בונוס זמן</dt><dd id="end-bonus">0</dd></div>
+          <div><dt>מהלכים</dt><dd id="end-moves">0</dd></div>
+          <div><dt>זמן</dt><dd id="end-time">0:00</dd></div>
+        </dl>
+        <p id="save-status" class="save-status" role="status" aria-live="polite"></p>
+      </div>
+      <button id="again-btn" type="button" class="btn btn-primary">עוד סיבוב</button>
+      <button id="end-board-btn" type="button" class="btn btn-secondary">🏆 לוח המובילים</button>
+    </section>
+
+    <!-- מסך לוח מובילים -->
+    <section id="screen-board" class="screen" aria-labelledby="board-title" hidden>
+      <h2 id="board-title" tabindex="-1">לוח המובילים <span aria-hidden="true">🏆</span></h2>
+      <div class="card">
+        <p id="board-status" class="board-status" role="status" aria-live="polite"></p>
+        <ol id="leaderboard" class="leaderboard"></ol>
+        <p id="my-best" class="my-best" hidden></p>
+      </div>
+      <button id="board-back-btn" type="button" class="btn btn-ghost">→ חזרה</button>
+    </section>
+
   </main>
 </body>
 </html>
