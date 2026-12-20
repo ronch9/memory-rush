@@ -29,7 +29,7 @@
       <form id="nick-form" class="card" novalidate>
         <label for="nick-input" class="card-title">הכינוי שלך</label>
         <input id="nick-input" name="nickname" type="text" autocomplete="nickname"
-               maxlength="16" placeholder="לדוגמה: ראש_גדול" aria-describedby="nick-error" required>
+               maxlength="16" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="לדוגמה: ראש_גדול" aria-describedby="nick-error" required>
         <p id="nick-error" class="field-error" aria-live="polite"></p>
         <button id="start-btn" type="submit" class="btn btn-primary" disabled>מתחילים!</button>
       </form>

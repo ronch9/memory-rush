@@ -201,7 +201,7 @@ function onTileClick(i) {
     for (const k of [a, b]) {
       const el = tileEl(k);
       el.classList.add('is-matched');
-      el.disabled = true;
+      el.setAttribute('aria-disabled', 'true'); // לא disabled – כדי שהפוקוס במקלדת לא ילך לאיבוד
       el.setAttribute('aria-label', `${tileLabel(k, game.deck[k])}, נמצא זוג`);
     }
     announce(`זוג! רצף ${game.state.streak}`);
