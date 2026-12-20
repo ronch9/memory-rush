@@ -284,11 +284,58 @@ function setSaveStatus(text, kind) {
 
 // ---- לוח מובילים ----
 
-function openBoard() {
-  $('leaderboard').replaceChildren();
-  $('my-best').hidden = true;
-  $('board-status').textContent = 'לוח המובילים יתווסף בקרוב';
+const MEDALS = ['🥇', '🥈', '🥉'];
+let boardRequest = 0; // מונע ממענה ישן לדרוס מענה חדש
+
+function boardRow(entry, index, isMe) {
+  const li = document.createElement('li');
+  li.className = 'lb-row' + (isMe ? ' is-me' : '');
+  const rank = document.createElement('span');
+  rank.className = 'lb-rank';
+  rank.textContent = MEDALS[index] ?? String(index + 1);
+  if (index < MEDALS.length) rank.setAttribute('aria-label', `מקום ${index + 1}`);
+  const name = document.createElement('span');
+  name.className = 'lb-name';
+  // כינוי של משתמש – רק textContent
+  name.textContent = isMe ? `${entry.nickname} (אני)` : entry.nickname;
+  const score = document.createElement('span');
+  score.className = 'lb-score';
+  score.textContent = Number(entry.bestScore).toLocaleString('he-IL');
+  li.append(rank, name, score);
+  return li;
+}
+
+async function openBoard() {
+  const req = ++boardRequest;
+  const list = $('leaderboard');
+  const status = $('board-status');
+  const myBest = $('my-best');
+  list.replaceChildren();
+  myBest.hidden = true;
+  status.textContent = 'טוען…';
   showScreen('board');
+
+  try {
+    const fb = await loadFirebase();
+    const rows = await fb.getLeaderboard();
+    if (req !== boardRequest) return;
+    const me = fb.getMyUid();
+    list.replaceChildren(...rows.map((r, i) => boardRow(r, i, r.uid === me)));
+    status.textContent = rows.length ? '' : 'עדיין אין תוצאות – היו הראשונים!';
+
+    // אם אני לא בטופ 10 – מציגים את השיא שלי מתחת לרשימה
+    if (me && !rows.some((r) => r.uid === me)) {
+      const best = await fb.getMyBest();
+      if (req !== boardRequest) return;
+      if (best !== null) {
+        myBest.textContent = `השיא שלך: ${best.toLocaleString('he-IL')}`;
+        myBest.hidden = false;
+      }
+    }
+  } catch (err) {
+    console.warn('טעינת הלוח נכשלה:', err.message);
+    if (req === boardRequest) status.textContent = 'אין חיבור לשרת – נסו שוב מאוחר יותר';
+  }
 }
 
 // ---- חיווי חיבור ----
